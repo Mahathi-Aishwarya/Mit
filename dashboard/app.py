@@ -38,6 +38,13 @@ def load_data():
         st.stop()
 
     zones = gpd.read_file(scored_path)
+    
+    # Ensure columns are numeric
+    numeric_cols = ["impact_score", "ndvi_mean", "lst_mean", "vulnerability_score", "vegetation_pct", "built_pct", "trees_needed"]
+    for col in numeric_cols:
+        if col in zones.columns:
+            zones[col] = pd.to_numeric(zones[col], errors='coerce')
+            
     return zones
 
 
@@ -69,14 +76,22 @@ def create_map(zones, layer="impact_score", show_selected=False):
         caption = layer
         colormap = "YlOrRd"
 
+    # Failsafe for vmin/vmax being NaN due to empty or invalid data
+    if pd.isna(vmin) or pd.isna(vmax):
+        vmin, vmax = 0.0, 1.0
+
     # Add choropleth
     def style_function(feature):
         value = feature["properties"].get(layer, 0)
-        if value is None:
-            value = 0
+        try:
+            value = float(value)
+            if np.isnan(value):
+                value = 0.0
+        except (ValueError, TypeError):
+            value = 0.0
 
         # Normalize to 0-1
-        if vmax != vmin:
+        if vmax != vmin and vmax is not None and vmin is not None:
             norm = (value - vmin) / (vmax - vmin)
         else:
             norm = 0.5
@@ -275,6 +290,48 @@ def main():
         margin=dict(l=20, r=20, t=20, b=20),
     )
     st.plotly_chart(fig3, use_container_width=True)
+
+    # AI Explainer section
+    st.subheader("AI Explainer")
+    zone_to_explain = st.selectbox(
+        "Select a zone to explain",
+        options=zones.nlargest(20, "impact_score")["zone_name"].tolist()
+    )
+
+    if st.button("Explain Priority"):
+        zone_data = zones[zones["zone_name"] == zone_to_explain].iloc[0]
+        prompt = f"""You are a urban planning expert. Explain in 3-4 sentences why this zone
+in Pune should be prioritized for tree planting, based on this data:
+- NDVI (vegetation index): {zone_data.get('ndvi_mean', 'N/A'):.3f} (lower = less green)
+- Surface Temperature: {zone_data.get('lst_mean', 'N/A'):.1f}C
+- Vegetation Coverage: {zone_data.get('vegetation_pct', 'N/A'):.1f}%
+- Built-up Area: {zone_data.get('built_pct', 'N/A'):.1f}%
+- Impact Score: {zone_data['impact_score']:.3f} (out of 1.0)
+- Trees Needed: {int(zone_data['trees_needed'])}
+- Water Access: {zone_data['water_access']}
+Be specific with numbers. Mention health and temperature benefits."""
+
+        # Try Groq first, then fallback to simple template
+        try:
+            from groq import Groq
+            client = Groq(api_key=os.environ.get("GROQ_API_KEY", ""))
+            response = client.chat.completions.create(
+                model="llama3-8b-8192",
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=200,
+            )
+            st.info(response.choices[0].message.content)
+        except Exception:
+            # Template-based fallback (no API needed)
+            explanation = (
+                f"**{zone_to_explain}** has an impact score of {zone_data['impact_score']:.2f}/1.0. "
+                f"With only {zone_data.get('vegetation_pct', 0):.1f}% vegetation coverage and "
+                f"surface temperatures of {zone_data.get('lst_mean', 35):.1f}C, this area is a "
+                f"thermal hotspot with significant canopy deficit. "
+                f"Planting {int(zone_data['trees_needed'])} trees here would benefit the dense "
+                f"population and could reduce local temperatures by 2-4C."
+            )
+            st.info(explanation)
 
     # Footer
     st.markdown("---")

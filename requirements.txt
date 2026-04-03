@@ -22,3 +22,4 @@ osmnx>=1.7.0
 PuLP>=2.7.0
 pystac-client>=0.7.0
 planetary-computer>=1.0.0
+groq>=0.4.0

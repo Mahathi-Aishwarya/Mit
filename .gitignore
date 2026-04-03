@@ -1,0 +1,16 @@
+﻿data/raw/
+data/processed/
+data/socioeconomic/*.tif
+models/
+cache/
+*.tif
+*.tiff
+*.jp2
+*.pth
+*.pt
+*.exe
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/

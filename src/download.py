@@ -158,12 +158,10 @@ def download_pune_wards():
 
     os.makedirs(DATA_SOCIO, exist_ok=True)
 
-    # Source 1: DataMeet India administrative boundaries
+    # Source 1: DataMeet real Pune electoral ward boundaries (2022)
     sources = [
-        # Pune Municipal Corporation wards from community datasets
-        "https://raw.githubusercontent.com/datameet/Municipal_Spatial_Data/master/Pune/PMC_Wards.geojson",
-        # Alternative: India district boundaries (fallback - larger zones)
-        "https://raw.githubusercontent.com/datameet/maps/master/Districts/districts.geojson",
+        "https://raw.githubusercontent.com/datameet/Municipal_Spatial_Data/master/Pune/pune-electoral-wards_2022.geojson",
+        "https://raw.githubusercontent.com/datameet/Municipal_Spatial_Data/master/Pune/pune-admin-wards_2017.geojson",
     ]
 
     for url in sources:
@@ -171,9 +169,21 @@ def download_pune_wards():
             print(f"Trying: {url}")
             response = requests.get(url, timeout=30)
             if response.status_code == 200:
-                with open(dest, 'w') as f:
+                # Save raw first
+                raw_path = dest + ".raw"
+                with open(raw_path, 'w') as f:
                     f.write(response.text)
-                print(f"Saved to: {dest}")
+
+                # Convert to standard format
+                import geopandas as _gpd
+                gdf = _gpd.read_file(raw_path)
+                if "Name2" in gdf.columns:
+                    gdf["zone_id"] = "WARD_" + gdf["wardnum"].astype(str).str.zfill(2)
+                    gdf["zone_name"] = gdf["Name2"]
+                    gdf = gdf[["zone_id", "zone_name", "geometry"]]
+                gdf.to_file(dest, driver="GeoJSON")
+                os.remove(raw_path)
+                print(f"Saved {len(gdf)} real wards to: {dest}")
                 return dest
         except Exception as e:
             print(f"Failed: {e}")
@@ -186,7 +196,7 @@ def download_pune_wards():
 def create_pune_grid(dest_path):
     """
     Create a grid of rectangular zones over Pune as fallback.
-    Each cell is approximately 1km x 1km.
+    Each cell is approximately 1km x 1km with real Pune locality names.
     """
     import geopandas as gpd
     from shapely.geometry import box
@@ -194,7 +204,54 @@ def create_pune_grid(dest_path):
     n, s = PUNE_BOUNDS["north"], PUNE_BOUNDS["south"]
     e, w = PUNE_BOUNDS["east"], PUNE_BOUNDS["west"]
 
-    # ~1km grid cells (0.01 degrees ~ 1.1km at this latitude)
+    # Known Pune localities mapped to approximate lat/lon centers
+    PUNE_LOCALITIES = {
+        (18.53, 73.85): "Shivajinagar", (18.52, 73.86): "Deccan Gymkhana",
+        (18.51, 73.85): "Sadashiv Peth", (18.50, 73.86): "Swargate",
+        (18.52, 73.88): "Koregaon Park", (18.53, 73.89): "Kalyani Nagar",
+        (18.54, 73.89): "Yerawada", (18.56, 73.89): "Viman Nagar",
+        (18.55, 73.91): "Kharadi", (18.54, 73.93): "Wagholi",
+        (18.50, 73.89): "Mundhwa", (18.49, 73.90): "Hadapsar",
+        (18.47, 73.89): "NIBM Road", (18.46, 73.87): "Kondhwa",
+        (18.45, 73.86): "Katraj", (18.46, 73.85): "Bibwewadi",
+        (18.48, 73.85): "Parvati", (18.49, 73.83): "Kothrud",
+        (18.50, 73.81): "Karve Nagar", (18.51, 73.80): "Warje",
+        (18.53, 73.80): "Bavdhan", (18.54, 73.79): "Pashan",
+        (18.56, 73.80): "Sus Road", (18.57, 73.82): "Baner",
+        (18.58, 73.80): "Balewadi", (18.59, 73.78): "Wakad",
+        (18.60, 73.76): "Hinjewadi", (18.59, 73.84): "Aundh",
+        (18.57, 73.84): "University Area", (18.56, 73.87): "Sangamwadi",
+        (18.49, 73.87): "Wanowrie", (18.48, 73.88): "Camp",
+        (18.51, 73.87): "Pune Station Area", (18.55, 73.85): "Model Colony",
+        (18.54, 73.85): "Shivaji Nagar North", (18.50, 73.84): "Erandwane",
+        (18.48, 73.83): "Hingne Khurd", (18.47, 73.82): "Dhankawadi",
+        (18.46, 73.84): "Ambegaon", (18.45, 73.82): "Narhe",
+        (18.61, 73.78): "Ravet", (18.62, 73.80): "Pimple Saudagar",
+        (18.60, 73.82): "Pimple Nilakh", (18.58, 73.86): "Vishrantwadi",
+        (18.57, 73.88): "Dhanori", (18.56, 73.92): "Lohegaon",
+        (18.53, 73.92): "Chandannagar", (18.51, 73.91): "Magarpatta",
+        (18.50, 73.92): "Fursungi", (18.48, 73.91): "Undri",
+        (18.47, 73.93): "Handewadi", (18.46, 73.91): "Mohammadwadi",
+        (18.53, 73.83): "Law College Road", (18.52, 73.82): "Prabhat Road",
+        (18.54, 73.82): "Aundh ITI", (18.59, 73.86): "Moshi Road",
+        (18.60, 73.88): "Dighi", (18.61, 73.85): "Bhosari",
+        (18.62, 73.83): "Chinchwad East", (18.62, 73.87): "Alandi Road",
+        (18.44, 73.85): "Saswad Road", (18.44, 73.88): "Loni Kalbhor",
+        (18.45, 73.90): "Manjari", (18.49, 73.93): "Phursungi East",
+        (18.51, 73.93): "Keshav Nagar", (18.53, 73.94): "Wagholi East",
+        (18.55, 73.94): "Kharadi East", (18.57, 73.93): "Airport Road",
+        (18.59, 73.92): "Wadgaon Sheri", (18.61, 73.91): "Vishrantwadi North",
+        (18.62, 73.93): "Alandi East", (18.44, 73.83): "Katraj South",
+        (18.44, 73.80): "Sinhagad Road South", (18.46, 73.79): "Vadgaon Budruk",
+        (18.48, 73.78): "Dhayari", (18.50, 73.78): "Warje Malwadi",
+        (18.52, 73.78): "NDA Road", (18.54, 73.77): "Lavale",
+        (18.56, 73.77): "Sus", (18.58, 73.76): "Mahalunge",
+        (18.60, 73.93): "Wagholi North", (18.43, 73.85): "Katraj Far South",
+        (18.43, 73.90): "Loni East", (18.43, 73.80): "Sinhagad Fort Road",
+        (18.43, 73.76): "Khadakwasla",
+    }
+
+    # ~1km grid cells
     step = 0.01
     zones = []
     zone_id = 0
@@ -203,10 +260,33 @@ def create_pune_grid(dest_path):
     while lat < n:
         lon = w
         while lon < e:
+            center_lat = round(lat + step / 2, 2)
+            center_lon = round(lon + step / 2, 2)
+
+            # Find nearest known locality name
+            name = None
+            min_dist = float('inf')
+            for (loc_lat, loc_lon), loc_name in PUNE_LOCALITIES.items():
+                dist = abs(loc_lat - center_lat) + abs(loc_lon - center_lon)
+                if dist < min_dist:
+                    min_dist = dist
+                    name = loc_name
+
+            # Add directional suffix if duplicate
+            if min_dist > 0.015:
+                if center_lat > 18.55:
+                    name = f"{name} North"
+                elif center_lat < 18.47:
+                    name = f"{name} South"
+                if center_lon > 73.90:
+                    name = f"{name} East"
+                elif center_lon < 73.80:
+                    name = f"{name} West"
+
             zones.append({
                 "geometry": box(lon, lat, lon + step, lat + step),
                 "zone_id": f"ZONE_{zone_id:04d}",
-                "zone_name": f"Grid Cell {zone_id}",
+                "zone_name": f"{name} ({zone_id})" if name else f"Zone {zone_id}",
             })
             zone_id += 1
             lon += step

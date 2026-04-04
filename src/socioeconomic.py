@@ -26,7 +26,9 @@ def load_zones():
 
     # Ensure we have an ID column
     if "zone_id" not in zones.columns:
-        if "WARD_NO" in zones.columns:
+        if "wardnum" in zones.columns:
+            zones["zone_id"] = "WARD_" + zones["wardnum"].astype(str).str.zfill(2)
+        elif "WARD_NO" in zones.columns:
             zones["zone_id"] = zones["WARD_NO"]
         elif "name" in zones.columns:
             zones["zone_id"] = zones["name"]
@@ -34,7 +36,12 @@ def load_zones():
             zones["zone_id"] = [f"ZONE_{i}" for i in range(len(zones))]
 
     if "zone_name" not in zones.columns:
-        zones["zone_name"] = zones["zone_id"]
+        if "Name2" in zones.columns:
+            zones["zone_name"] = zones["Name2"]
+        elif "Name1" in zones.columns:
+            zones["zone_name"] = zones["Name1"]
+        else:
+            zones["zone_name"] = zones["zone_id"]
 
     print(f"Loaded {len(zones)} zones")
     return zones
@@ -49,7 +56,7 @@ def compute_zone_stats(zones, raster_path, stat_name, stats=["mean"]):
         return zones
 
     results = zonal_stats(
-        zones.to_crs(GEO_CRS),  # rasterstats expects lat/lon
+        zones.to_crs(TARGET_CRS),  # reproject to match raster CRS
         raster_path,
         stats=stats,
         nodata=np.nan,
@@ -75,7 +82,7 @@ def compute_segmentation_ratios(zones, seg_path):
 
     # Use count of each class
     class_stats = zonal_stats(
-        zones.to_crs(GEO_CRS),
+        zones.to_crs(TARGET_CRS),
         seg_path,
         categorical=True,
         nodata=255,

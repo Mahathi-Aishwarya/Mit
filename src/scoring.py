@@ -81,11 +81,13 @@ def compute_scores(zones_gdf=None):
     # Normalize final score to 0-1
     zones["impact_score"] = normalize_column(zones["impact_score"])
 
-    # 7. Estimate trees needed per zone (based on area and current vegetation)
-    # Rough estimate: 1 tree per 100m2 of non-vegetated area
+    # 7. Estimate trees needed per zone
+    # Realistic urban planting: ~25 trees per hectare of plantable area
+    # Plantable area = non-vegetated, non-water fraction of zone
     veg_fraction = zones["vegetation_pct"].fillna(20) / 100
-    zone_area_m2 = zones["area_km2"] * 1e6
-    zones["trees_needed"] = ((1 - veg_fraction) * zone_area_m2 / 100).astype(int).clip(lower=1)
+    zone_area_ha = zones["area_km2"] * 100  # km2 to hectares
+    plantable_ha = zone_area_ha * (1 - veg_fraction) * 0.15  # only 15% of non-veg is actually plantable
+    zones["trees_needed"] = (plantable_ha * 25).astype(int).clip(lower=5, upper=500)
 
     # 8. Rank
     zones["rank"] = zones["impact_score"].rank(ascending=False, method="min").astype(int)

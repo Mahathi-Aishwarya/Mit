@@ -35,7 +35,7 @@ def optimize_knapsack(zones_gdf=None, budget=None):
     print(f"Zones available: {len(zones)}")
 
     # Filter 1: Remove zones without water access
-    feasible = zones[zones["water_access"] == True].copy()
+    feasible = zones[zones["water_access"].astype(bool) == True].copy()
     filtered_out = len(zones) - len(feasible)
     print(f"After water filter: {len(feasible)} zones ({filtered_out} removed)")
 
@@ -121,7 +121,7 @@ def greedy_optimize(zones_gdf=None, budget=None):
     zones["trees_needed"] = zones["trees_needed"].astype(int)
 
     # Filter feasible zones
-    feasible = zones[(zones["water_access"] == True) &
+    feasible = zones[(zones["water_access"].astype(bool) == True) &
                      (zones["trees_needed"] <= budget)].copy()
 
     # Compute ROI ratio
